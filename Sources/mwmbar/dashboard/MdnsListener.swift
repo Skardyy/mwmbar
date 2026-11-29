@@ -10,6 +10,14 @@ struct MdnsRecord {
   let interfaceName: String?
 }
 
+/// a previously announced service instance that dns_sd now reports gone
+/// (kDNSServiceFlagsAdd unset on its browse callback) - only known once
+/// it was resolved to an ip, since removal is keyed on that same pairing.
+struct MdnsRemoval {
+  let ip: String
+  let serviceType: String
+}
+
 // if_indextoname wants a buffer of at least IFNAMSIZ bytes; 0 means "any
 // interface" (e.g. a record delivered via loopback) and has no name.
 private func interfaceName(for index: UInt32) -> String? {
@@ -39,11 +47,20 @@ final class MdnsListener: @unchecked Sendable {
   private var refs: [DNSServiceRef] = []
   private var running = false
   private var onRecord: (@Sendable (MdnsRecord) -> Void)?
+  private var onRemoval: (@Sendable (MdnsRemoval) -> Void)?
+  // keyed by "name|regtype|domain" - the same instance identity a browse
+  // callback repeats on its later removal event, recorded once resolving
+  // that instance has actually produced an ip to retract.
+  private var instanceRecords: [String: MdnsRemoval] = [:]
 
-  func start(onRecord: @escaping @Sendable (MdnsRecord) -> Void) {
+  func start(
+    onRecord: @escaping @Sendable (MdnsRecord) -> Void,
+    onRemoval: @escaping @Sendable (MdnsRemoval) -> Void
+  ) {
     stop()
     lock.withLock {
       self.onRecord = onRecord
+      self.onRemoval = onRemoval
       self.running = true
     }
     queue.async { [weak self] in self?.launchMeta() }
@@ -55,6 +72,8 @@ final class MdnsListener: @unchecked Sendable {
       for ref in refs { DNSServiceRefDeallocate(ref) }
       refs.removeAll()
       self.onRecord = nil
+      self.onRemoval = nil
+      instanceRecords.removeAll()
     }
   }
 
@@ -98,14 +117,31 @@ final class MdnsListener: @unchecked Sendable {
     lock.withLock { if running { refs.append(ref) } else { DNSServiceRefDeallocate(ref) } }
   }
 
-  fileprivate func onInstance(name: String, regtype: String, domain: String, type: String) {
+  fileprivate func onInstance(
+    name: String, regtype: String, domain: String, type: String, instanceKey: String
+  ) {
     queue.async { [weak self] in
-      self?.resolve(name: name, regtype: regtype, domain: domain, type: type)
+      self?.resolve(
+        name: name, regtype: regtype, domain: domain, type: type, instanceKey: instanceKey)
     }
   }
 
-  private func resolve(name: String, regtype: String, domain: String, type: String) {
-    let ctxPtr = Unmanaged.passRetained(ResolveContext(parent: self, type: type)).toOpaque()
+  fileprivate func onInstanceRemoved(instanceKey: String) {
+    queue.async { [weak self] in
+      guard let self else { return }
+      let removal = self.lock.withLock { self.instanceRecords.removeValue(forKey: instanceKey) }
+      guard let removal else { return }
+      let cb = self.lock.withLock { self.onRemoval }
+      cb?(removal)
+    }
+  }
+
+  private func resolve(
+    name: String, regtype: String, domain: String, type: String, instanceKey: String
+  ) {
+    let ctxPtr = Unmanaged.passRetained(
+      ResolveContext(parent: self, type: type, instanceKey: instanceKey)
+    ).toOpaque()
     var ref: DNSServiceRef?
     let err = DNSServiceResolve(
       &ref, 0, 0, name, regtype, domain, resolveCallback, ctxPtr)
@@ -118,13 +154,14 @@ final class MdnsListener: @unchecked Sendable {
     lock.withLock { if running { refs.append(ref) } else { DNSServiceRefDeallocate(ref) } }
   }
 
-  fileprivate func onHost(_ host: String, type: String) {
-    queue.async { [weak self] in self?.address(host: host, type: type) }
+  fileprivate func onHost(_ host: String, type: String, instanceKey: String) {
+    queue.async { [weak self] in self?.address(host: host, type: type, instanceKey: instanceKey) }
   }
 
-  private func address(host: String, type: String) {
-    let ctxPtr = Unmanaged.passRetained(AddrContext(parent: self, host: host, type: type))
-      .toOpaque()
+  private func address(host: String, type: String, instanceKey: String) {
+    let ctxPtr = Unmanaged.passRetained(
+      AddrContext(parent: self, host: host, type: type, instanceKey: instanceKey)
+    ).toOpaque()
     var ref: DNSServiceRef?
     let err = DNSServiceGetAddrInfo(
       &ref, 0, 0, DNSServiceProtocol(kDNSServiceProtocol_IPv4), host,
@@ -138,11 +175,15 @@ final class MdnsListener: @unchecked Sendable {
     lock.withLock { if running { refs.append(ref) } else { DNSServiceRefDeallocate(ref) } }
   }
 
-  fileprivate func deliver(ip: String, hostname: String?, type: String, iface: UInt32) {
+  fileprivate func deliver(
+    ip: String, hostname: String?, type: String, iface: UInt32, instanceKey: String
+  ) {
+    let serviceType = humanServiceName(type)
+    lock.withLock { instanceRecords[instanceKey] = MdnsRemoval(ip: ip, serviceType: serviceType) }
     let cb = lock.withLock { onRecord }
     cb?(
       MdnsRecord(
-        ip: ip, hostname: hostname, serviceType: humanServiceName(type),
+        ip: ip, hostname: hostname, serviceType: serviceType,
         interfaceName: interfaceName(for: iface)))
   }
 
@@ -171,9 +212,11 @@ private final class TypeContext {
 private final class ResolveContext {
   let parent: MdnsListener
   let type: String
-  init(parent: MdnsListener, type: String) {
+  let instanceKey: String
+  init(parent: MdnsListener, type: String, instanceKey: String) {
     self.parent = parent
     self.type = type
+    self.instanceKey = instanceKey
   }
 }
 
@@ -181,10 +224,12 @@ private final class AddrContext {
   let parent: MdnsListener
   let host: String
   let type: String
-  init(parent: MdnsListener, host: String, type: String) {
+  let instanceKey: String
+  init(parent: MdnsListener, host: String, type: String, instanceKey: String) {
     self.parent = parent
     self.host = host
     self.type = type
+    self.instanceKey = instanceKey
   }
 }
 
@@ -218,9 +263,17 @@ private func typeCallback(
     Log.network.warning("mdns browse of \(ctx.type) callback error: \(err)")
     return
   }
-  ctx.parent.onInstance(
-    name: String(cString: name), regtype: String(cString: regtype),
-    domain: String(cString: domain), type: ctx.type)
+  let nameStr = String(cString: name)
+  let regtypeStr = String(cString: regtype)
+  let domainStr = String(cString: domain)
+  let instanceKey = "\(nameStr)|\(regtypeStr)|\(domainStr)"
+  if flags & DNSServiceFlags(kDNSServiceFlagsAdd) != 0 {
+    ctx.parent.onInstance(
+      name: nameStr, regtype: regtypeStr, domain: domainStr, type: ctx.type,
+      instanceKey: instanceKey)
+  } else {
+    ctx.parent.onInstanceRemoved(instanceKey: instanceKey)
+  }
 }
 
 private func resolveCallback(
@@ -236,7 +289,7 @@ private func resolveCallback(
     Log.network.warning("mdns resolve callback error for \(ctx.type): \(err)")
     return
   }
-  ctx.parent.onHost(String(cString: hosttarget), type: ctx.type)
+  ctx.parent.onHost(String(cString: hosttarget), type: ctx.type, instanceKey: ctx.instanceKey)
 }
 
 private func addrCallback(
@@ -264,5 +317,6 @@ private func addrCallback(
     return
   }
   let ip = buf.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
-  ctx.parent.deliver(ip: ip, hostname: ctx.host, type: ctx.type, iface: iface)
+  ctx.parent.deliver(
+    ip: ip, hostname: ctx.host, type: ctx.type, iface: iface, instanceKey: ctx.instanceKey)
 }

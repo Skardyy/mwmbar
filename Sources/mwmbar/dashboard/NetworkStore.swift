@@ -142,7 +142,9 @@ final class NetworkRefresher: @unchecked Sendable {
     stopScan()
     store.patch { snap in snap.scanning = true }
     let mdns = MdnsListener()
-    mdns.start(onRecord: { [coordinator] rec in coordinator.onMdns(rec) })
+    mdns.start(
+      onRecord: { [coordinator] rec in coordinator.onMdns(rec) },
+      onRemoval: { [coordinator] removal in coordinator.onMdnsRemoved(removal) })
     mdnsListener = mdns
 
     // the arp cache is a passive, already-resolved table the os maintains
@@ -151,7 +153,7 @@ final class NetworkRefresher: @unchecked Sendable {
     let t = DispatchSource.makeTimerSource(queue: queue)
     t.schedule(deadline: .now(), repeating: 5.0)
     t.setEventHandler { [coordinator] in
-      for entry in ArpCacheReader.read() { coordinator.onArp(entry) }
+      coordinator.onArpSnapshot(ArpCacheReader.read())
     }
     t.resume()
     arpTimer = t
@@ -225,28 +227,73 @@ private final class ScanCoordinator: @unchecked Sendable {
     }
   }
 
-  // the arp cache only ever adds ips mdns never announced, or backfills the
-  // mac on an mdns entry that lacks one; it never overwrites an mdns
-  // hostname, since that is always the better, real name when available.
-  func onArp(_ entry: ArpEntry) {
+  // dns_sd reports a removal the same live way it reports an add; the
+  // service that announced that ip is retracted, and if nothing else is
+  // still announcing it and arp never resolved a mac for it either, the
+  // row itself goes away rather than lingering with an empty service list.
+  func onMdnsRemoved(_ removal: MdnsRemoval) {
     serial.async { [self] in
-      if let existing = byIp[entry.ip] {
-        guard existing.mac == nil else { return }
-        byIp[entry.ip] = LanDevice(
-          ip: existing.ip, hostname: existing.hostname, mac: entry.mac,
-          services: existing.services, interfaceName: existing.interfaceName,
-          source: existing.source)
-        publish()
-        return
+      guard let existing = byIp[removal.ip] else { return }
+      let services = existing.services.filter { $0 != removal.serviceType }
+      if services.isEmpty, existing.mac == nil {
+        byIp.removeValue(forKey: removal.ip)
+      } else {
+        byIp[removal.ip] = LanDevice(
+          ip: existing.ip, hostname: existing.hostname, mac: existing.mac,
+          services: services, interfaceName: existing.interfaceName, source: existing.source)
       }
-      // an unresolved mac (vendor not in the ieee registry, e.g. a
-      // randomized phone/laptop address) has nothing worth showing - an
-      // ip with no name and no interface is just noise.
-      guard let vendor = OuiLookup.vendor(for: entry.mac) else { return }
-      byIp[entry.ip] = LanDevice(
-        ip: entry.ip, hostname: vendor, mac: entry.mac, services: [],
-        interfaceName: entry.interfaceName, source: .arp)
       publish()
+    }
+  }
+
+  // the os's own arp cache is the live source of truth for this data: an
+  // entry present here backfills the mac on an mdns device or appears as
+  // its own arp sourced row, and an entry no longer present is removed
+  // (or has its backfilled mac cleared) rather than staying forever.
+  func onArpSnapshot(_ entries: [ArpEntry]) {
+    serial.async { [self] in
+      var byIpAddr: [String: ArpEntry] = [:]
+      for entry in entries { byIpAddr[entry.ip] = entry }
+
+      var changed = false
+      for (ip, device) in byIp {
+        guard let current = byIpAddr[ip] else {
+          switch device.source {
+          case .arp:
+            byIp.removeValue(forKey: ip)
+            changed = true
+          case .mdns:
+            if device.mac != nil {
+              byIp[ip] = LanDevice(
+                ip: device.ip, hostname: device.hostname, mac: nil,
+                services: device.services, interfaceName: device.interfaceName,
+                source: device.source)
+              changed = true
+            }
+          }
+          continue
+        }
+        if device.mac == nil {
+          byIp[ip] = LanDevice(
+            ip: device.ip, hostname: device.hostname, mac: current.mac,
+            services: device.services, interfaceName: device.interfaceName,
+            source: device.source)
+          changed = true
+        }
+      }
+
+      for entry in entries where byIp[entry.ip] == nil {
+        // an unresolved mac (vendor not in the ieee registry, e.g. a
+        // randomized phone/laptop address) has nothing worth showing - an
+        // ip with no name and no interface is just noise.
+        guard let vendor = OuiLookup.vendor(for: entry.mac) else { continue }
+        byIp[entry.ip] = LanDevice(
+          ip: entry.ip, hostname: vendor, mac: entry.mac, services: [],
+          interfaceName: entry.interfaceName, source: .arp)
+        changed = true
+      }
+
+      if changed { publish() }
     }
   }
 
