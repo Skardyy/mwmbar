@@ -86,7 +86,7 @@ struct ServicesTab: View {
     let searched =
       model.serviceSearch.isEmpty
       ? base
-      : base.filter { $0.label.localizedCaseInsensitiveContains(model.serviceSearch) }
+      : base.filter { FuzzyMatch.matches($0.label, query: model.serviceSearch) }
     return searched.sorted { a, b in
       if a.state != b.state { return Self.stateRank(a.state) < Self.stateRank(b.state) }
       if a.kind != b.kind { return Self.kindRank(a.kind) < Self.kindRank(b.kind) }

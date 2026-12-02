@@ -191,14 +191,14 @@ struct NetworkTab: View {
   }
 
   private func filtered(_ devices: [LanDevice]) -> [LanDevice] {
-    let needle = model.networkSearch.lowercased()
+    let query = model.networkSearch
     let base =
-      needle.isEmpty
+      query.isEmpty
       ? devices
       : devices.filter { d in
-        if d.ip.lowercased().contains(needle) { return true }
-        if let host = d.hostname, host.lowercased().contains(needle) { return true }
-        return d.services.contains { $0.lowercased().contains(needle) }
+        if FuzzyMatch.matches(d.ip, query: query) { return true }
+        if let host = d.hostname, FuzzyMatch.matches(host, query: query) { return true }
+        return d.services.contains { FuzzyMatch.matches($0, query: query) }
       }
     let sorted: [LanDevice]
     switch model.networkSortColumn {

@@ -47,7 +47,7 @@ final class DashboardModel {
     let searched =
       search.isEmpty
       ? base
-      : base.filter { $0.name.localizedCaseInsensitiveContains(search) }
+      : base.filter { FuzzyMatch.matches($0.name, query: search) }
     let ordered: [ProcInfo]
     switch sortColumn {
     case .name:
