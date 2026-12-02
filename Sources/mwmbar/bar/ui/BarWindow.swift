@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import mwmbarCore
 
 /// hosting view that only hit tests inside the live bar background width.
 /// hitWidth is updated via a preference key from the SwiftUI body.

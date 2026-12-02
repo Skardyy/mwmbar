@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import mwmbarCore
 
 @MainActor
 final class BarController {

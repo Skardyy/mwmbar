@@ -1,4 +1,5 @@
 import SwiftUI
+import mwmbarCore
 
 enum BarConfig {
   static let iconSize: CGFloat = 16

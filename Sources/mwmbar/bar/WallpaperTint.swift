@@ -2,6 +2,7 @@ import AppKit
 import Observation
 import ScreenCaptureKit
 import SwiftUI
+import mwmbarCore
 
 /// per screen wallpaper derived accent. nil channels fall back to BarConfig
 /// defaults so a denied Screen Recording prompt leaves the pill looking the

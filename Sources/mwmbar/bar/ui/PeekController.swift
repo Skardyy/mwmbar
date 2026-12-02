@@ -1,4 +1,5 @@
 import AppKit
+import mwmbarCore
 
 /// user toggle for the peek preview panel. backed by UserDefaults so the
 /// state survives relaunches without a dedicated config file.

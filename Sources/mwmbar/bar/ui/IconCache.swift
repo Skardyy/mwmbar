@@ -1,4 +1,5 @@
 import AppKit
+import mwmbarCore
 
 /// per bundle icon cache. prefers NSRunningApplication.icon (already in
 /// memory, no disk hit) and falls back to NSWorkspace.icon(forFile:) only

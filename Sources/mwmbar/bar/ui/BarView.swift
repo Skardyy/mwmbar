@@ -1,4 +1,5 @@
 import SwiftUI
+import mwmbarCore
 
 struct BarView: View {
   let screenName: String

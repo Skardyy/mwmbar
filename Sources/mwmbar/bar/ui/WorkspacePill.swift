@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import mwmbarCore
 
 @MainActor
 final class PillHover: ObservableObject {
@@ -15,7 +16,7 @@ struct WorkspacePill: View {
   let isActive: Bool
   let focusedWindowId: String?
   let onTap: () -> Void
-  let onIconClick: (Window) -> Void
+  let onIconClick: (mwmbarCore.Window) -> Void
   let onPeekEnter: (CGFloat) -> Void
   let onPeekExit: () -> Void
 

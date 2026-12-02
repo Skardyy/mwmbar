@@ -1,5 +1,6 @@
 import AppKit
 import ApplicationServices
+import mwmbarCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {

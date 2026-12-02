@@ -1,6 +1,7 @@
 import AppKit
 import Combine
 import SwiftUI
+import mwmbarCore
 
 // hover flag shared by icon and pill. kept as a classic ObservableObject so
 // @StateObject works under the CommandLineTools SDK, which ships without the
@@ -21,7 +22,7 @@ final class IconHoverRegistry {
 }
 
 struct WindowIcon: View {
-  let window: Window
+  let window: mwmbarCore.Window
   let isFocused: Bool
   let onClick: () -> Void
 

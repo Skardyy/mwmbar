@@ -1,5 +1,6 @@
 import AppKit
 import ScreenCaptureKit
+import mwmbarCore
 
 /// composite preview of a set of windows. ScreenCaptureKit renders the given
 /// windows against the current display and returns a single CGImage.

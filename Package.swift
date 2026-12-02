@@ -8,17 +8,23 @@ let package = Package(
     .package(url: "https://github.com/apple/swift-atomics.git", from: "1.3.0")
   ],
   targets: [
-    // no .swiftLanguageMode: inherits swift 6 from tools-version, which is
-    // required for the strict-concurrency checking this codebase depends on.
-    .executableTarget(
-      name: "mwmbar",
+    .target(
+      name: "mwmbarCore",
       dependencies: [
         .product(name: "Atomics", package: "swift-atomics")
       ],
-      path: "Sources/mwmbar",
+      path: "Sources/mwmbarCore",
       resources: [
         .copy("Resources/oui.txt")
+      ]
+    ),
+    .executableTarget(
+      name: "mwmbar",
+      dependencies: [
+        "mwmbarCore",
+        .product(name: "Atomics", package: "swift-atomics"),
       ],
+      path: "Sources/mwmbar",
       linkerSettings: [
         // embed Info.plist directly in the Mach-O so TCC treats this
         // bundle less binary as an app for Accessibility and Screen

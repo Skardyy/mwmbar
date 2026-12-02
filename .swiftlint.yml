@@ -5,9 +5,29 @@ disabled_rules:
   - trailing_comma
   - todo
 
+  # both conflict with swift format's own standard wrapping for long
+  # multi-line conditions and closures (brace/params on their own line)
+  - opening_brace
+  - closure_parameter_position
+
+  # `let _ = x` as the first statement of a SwiftUI body is the actual
+  # required idiom for subscribing a view to an @Observable tick without
+  # the builder choking on a bare discard expression; not a style mistake.
+  - redundant_discardable_let
+
+  # I dont really care
+  - function_parameter_count
+  - large_tuple
+  - function_body_length
+  - cyclomatic_complexity
+
 line_length:
   warning: 100
   error: 140
 
 identifier_name:
   min_length: 1
+
+type_body_length:
+  warning: 300
+  error: 400
