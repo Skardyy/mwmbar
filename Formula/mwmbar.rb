@@ -1,8 +1,8 @@
 class Mwmbar < Formula
   desc "Aerospace workspace pills bar for macOS"
   homepage "https://github.com/Skardyy/mwmbar"
-  url "https://github.com/Skardyy/mwmbar/archive/refs/tags/0.13.3.tar.gz"
-  sha256 "48fe9975fa46a89ce6781b285198e7fc19b0515200ed76cffac5abe39f55c8d2"
+  url "https://github.com/Skardyy/mwmbar/archive/refs/tags/0.14.0.tar.gz"
+  sha256 "29760c320d260af937e0eb8edffad43350b8347c6647f5dbaa342a7aa277b90a"
   head "https://github.com/Skardyy/mwmbar.git", branch: "master"
 
   depends_on :macos
