@@ -93,7 +93,11 @@ final class CpuStatItem: NSObject, NSPopoverDelegate {
           self?.handleServiceAction(action)
         },
         onResampleWallpaper: onResampleWallpaper,
-        onSwitchWm: onSwitchWm
+        onSwitchWm: onSwitchWm,
+        onSweepSsh: { [weak self] cidr in
+          guard let self else { return [] }
+          return await self.networkRefresher.sweepSsh(cidr: cidr)
+        }
       )
       .environment(store.generation)
       .environment(serviceStore.generation)

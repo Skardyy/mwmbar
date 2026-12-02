@@ -11,6 +11,11 @@ private final class HoverFlag: ObservableObject {
 }
 
 @MainActor
+private final class SweepTargetHolder: ObservableObject {
+  @Published var value: InterfaceInfo?
+}
+
+@MainActor
 private final class CopiedFlag: ObservableObject {
   @Published var value = false
   private var task: Task<Void, Never>?
@@ -43,7 +48,9 @@ struct NetworkTab: View {
   @Bindable var model: DashboardModel
   let store: NetworkStore
   let onKill: (pid_t, Bool) -> Void
+  let onSweepSsh: (String) async -> [SshBannerResult]
   @Environment(NetworkGeneration.self) private var generation
+  @StateObject private var sweepTarget = SweepTargetHolder()
 
   var body: some View {
     let _ = generation.tick
@@ -58,10 +65,15 @@ struct NetworkTab: View {
         columnHeader
         lanList(devices: filtered(snap.lan), interfaces: snap.interfaces)
       case .interfaces:
-        interfacesList(sortedInterfaces(snap.interfaces), defaultName: snap.linkName)
+        interfacesList(
+          sortedInterfaces(snap.interfaces), defaultName: snap.linkName,
+          onSweep: { sweepTarget.value = $0 })
       case .ports:
         portsList(sortedPorts(snap.ports))
       }
+    }
+    .sheet(item: $sweepTarget.value) { iface in
+      SshSweepSheet(interface: iface, onSweep: onSweepSsh)
     }
   }
 
@@ -130,11 +142,15 @@ struct NetworkTab: View {
     }
   }
 
-  private func interfacesList(_ interfaces: [InterfaceInfo], defaultName: String?) -> some View {
+  private func interfacesList(
+    _ interfaces: [InterfaceInfo], defaultName: String?, onSweep: @escaping (InterfaceInfo) -> Void
+  ) -> some View {
     ScrollView {
       LazyVStack(spacing: 0) {
         ForEach(interfaces) { iface in
-          InterfaceRow(iface: iface, isDefault: defaultName != nil && iface.name == defaultName)
+          InterfaceRow(
+            iface: iface, isDefault: defaultName != nil && iface.name == defaultName,
+            onSweep: iface.ipv4 != nil && iface.prefixLength != nil ? { onSweep(iface) } : nil)
         }
       }
     }
@@ -422,6 +438,7 @@ private struct LanRow: View {
   }
 }
 
+
 private func copyToClipboard(_ value: String) {
   let pb = NSPasteboard.general
   pb.clearContents()
@@ -431,6 +448,7 @@ private func copyToClipboard(_ value: String) {
 private struct InterfaceRow: View {
   let iface: InterfaceInfo
   let isDefault: Bool
+  let onSweep: (() -> Void)?
   @StateObject private var hover = HoverFlag()
   @StateObject private var copied = CopiedFlag()
 
@@ -502,6 +520,11 @@ private struct InterfaceRow: View {
     .buttonStyle(.plain)
     .disabled(iface.ipv4 == nil)
     .onHover { hover.value = $0 }
+    .contextMenu {
+      if let onSweep {
+        Button("SSH Sweep...", action: onSweep)
+      }
+    }
   }
 }
 

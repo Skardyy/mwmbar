@@ -170,6 +170,10 @@ final class NetworkRefresher: @unchecked Sendable {
     }
   }
 
+  func sweepSsh(cidr: String) async -> [SshBannerResult] {
+    await SshSweep.sweep(cidr: cidr)
+  }
+
   private func refreshSummary() {
     let s = sampler.summary()
     store.patch { snap in

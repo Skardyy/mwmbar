@@ -87,6 +87,7 @@ struct Dashboard: View {
   let onServiceAction: (ServiceAction) -> Void
   let onResampleWallpaper: () -> Void
   let onSwitchWm: (WMKind) -> Void
+  let onSweepSsh: (String) async -> [SshBannerResult]
 
   var body: some View {
     VStack(spacing: 10) {
@@ -99,7 +100,7 @@ struct Dashboard: View {
         case .services:
           ServicesTab(model: model, store: serviceStore, onAction: onServiceAction)
         case .network:
-          NetworkTab(model: model, store: networkStore, onKill: onKill)
+          NetworkTab(model: model, store: networkStore, onKill: onKill, onSweepSsh: onSweepSsh)
         case .storage:
           StorageTab(storage: storage)
         case .settings:

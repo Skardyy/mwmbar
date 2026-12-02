@@ -59,6 +59,9 @@ struct InterfaceInfo: Identifiable, Sendable, Equatable {
   let ipv4: String?
   let mac: String?
   let kind: InterfaceKind
+  // cidr prefix length derived from the interface's own netmask (e.g. 24
+  // for 255.255.255.0), nil whenever there is no ipv4 address at all.
+  let prefixLength: Int?
   var id: String { name }
 }
 
@@ -99,6 +102,7 @@ final class NetworkSampler: @unchecked Sendable {
       var isRunning = false
       var isLoopback = false
       var ipv4: String?
+      var prefixLength: Int?
       var mac: String?
       var iftType: UInt8?
     }
@@ -127,6 +131,10 @@ final class NetworkSampler: @unchecked Sendable {
         {
           byName[name]!.ipv4 = buf.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
         }
+        if let netmask = ifa.ifa_netmask, netmask.pointee.sa_family == UInt8(AF_INET) {
+          let sin = netmask.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
+          byName[name]!.prefixLength = sin.sin_addr.s_addr.nonzeroBitCount
+        }
       } else if addr.pointee.sa_family == UInt8(AF_LINK) {
         // sockaddr_dl header is 8 bytes (len, family, index, type, nlen,
         // alen, slen) before the variable length name + address data; read
@@ -151,7 +159,8 @@ final class NetworkSampler: @unchecked Sendable {
       return InterfaceInfo(
         name: name, isUp: b.isUp, isRunning: b.isRunning, isLoopback: b.isLoopback,
         ipv4: b.ipv4, mac: b.mac,
-        kind: Self.classify(name: name, isLoopback: b.isLoopback, iftType: b.iftType))
+        kind: Self.classify(name: name, isLoopback: b.isLoopback, iftType: b.iftType),
+        prefixLength: b.prefixLength)
     }
   }
 
